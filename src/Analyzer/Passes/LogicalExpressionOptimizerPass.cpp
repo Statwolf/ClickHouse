@@ -20,6 +20,7 @@ namespace Setting
     extern const SettingsUInt64 optimize_min_inequality_conjunction_chain_length;
     extern const SettingsBool optimize_extract_common_expressions;
     extern const SettingsBool optimize_and_compare_chain;
+    extern const SettingsBool enable_identifier_resolve_cache;
 }
 
 namespace ErrorCodes
@@ -848,10 +849,26 @@ public:
                 JoinOnLogicalExpressionOptimizerVisitor join_on_visitor(*join_node, getContext());
                 join_on_visitor.visit(join_node->getJoinExpression());
             }
+            return;
         }
+
+        /// Statwolf 25.4 backport of #123925: with the identifier resolve cache off (the default in this build) rewrite
+        /// before the arguments, as 25.4 does. After the arguments, `tryOptimizeOutRedundantEquals` has already turned
+        /// an UInt8 argument `f = 1` into `f`, which is Bool when `f` has a Bool argument, and re-resolving the
+        /// enclosing `or`/`and` changes its result type from UInt8 to Bool.
+        if (!getSettings()[Setting::enable_identifier_resolve_cache])
+        {
+            rewriteFunction(node, /*with_and_compare_chain=*/ true);
+            return;
+        }
+
+        /// With the cache on, derive the compare chain before the arguments, as upstream's first visitor does.
+        auto * function_node = node->as<FunctionNode>();
+        if (function_node && function_node->getFunctionName() == "and" && getSettings()[Setting::optimize_and_compare_chain])
+            tryOptimizeAndCompareChain(node);
     }
 
-    void rewriteFunction(QueryTreeNodePtr & node)
+    void rewriteFunction(QueryTreeNodePtr & node, bool with_and_compare_chain)
     {
         auto * function_node = node->as<FunctionNode>();
 
@@ -867,7 +884,7 @@ public:
         if (function_node->getFunctionName() == "and")
         {
             tryOptimizeAndEqualsNotEqualsChain(node);
-            if (getSettings()[Setting::optimize_and_compare_chain])
+            if (with_and_compare_chain && getSettings()[Setting::optimize_and_compare_chain])
                 tryOptimizeAndCompareChain(node);
             return;
         }
@@ -881,15 +898,18 @@ public:
 
     void leaveImpl(QueryTreeNodePtr & node)
     {
-        /// A node with a single reference is not reached again, so it needs no entry.
-        QueryTreeNodePtr original_node;
-        if (node.use_count() > 1)
-            original_node = node;
+        if (getSettings()[Setting::enable_identifier_resolve_cache])
+        {
+            /// A node with a single reference is not reached again, so it needs no entry.
+            QueryTreeNodePtr original_node;
+            if (node.use_count() > 1)
+                original_node = node;
 
-        rewriteFunction(node);
+            rewriteFunction(node, /*with_and_compare_chain=*/ false);
 
-        if (original_node)
-            visited_nodes.emplace(std::move(original_node), node);
+            if (original_node)
+                visited_nodes.emplace(std::move(original_node), node);
+        }
 
         if (!getSettings()[Setting::optimize_extract_common_expressions])
             return;
