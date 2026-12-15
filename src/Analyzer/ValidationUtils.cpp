@@ -8,6 +8,7 @@
 #include <Analyzer/InDepthQueryTreeVisitor.h>
 #include <Analyzer/AggregationUtils.h>
 #include <Analyzer/WindowFunctionsUtils.h>
+#include <Analyzer/traverseQueryTree.h>
 
 namespace DB
 {
@@ -21,6 +22,7 @@ namespace ErrorCodes
     extern const int ILLEGAL_PREWHERE;
     extern const int UNSUPPORTED_METHOD;
     extern const int UNEXPECTED_EXPRESSION;
+    extern const int TOO_DEEP_SUBQUERIES;
 }
 
 namespace
@@ -478,6 +480,31 @@ void validateTreeSize(const QueryTreeNodePtr & node,
         throw Exception(ErrorCodes::BAD_ARGUMENTS,
             "Query tree is too big. Maximum: {}",
             max_size);
+}
+
+void validateSubqueryDepth(const QueryTreeNodePtr &node, size_t initial_subquery_depth, size_t max_subquery_depth)
+{
+    if (!max_subquery_depth)
+        return;
+
+    size_t current_depth = initial_subquery_depth;
+    std::vector<std::pair<QueryTreeNodePtr, bool>> nodes_to_process;
+    nodes_to_process.emplace_back(node, false);
+
+    traverseQueryTree(node, Everything{},
+        [&current_depth, max_subquery_depth](auto & current_node)
+        {
+            if (current_node->getNodeType() == QueryTreeNodeType::QUERY)
+                ++current_depth;
+            if (current_depth > max_subquery_depth)
+                throw Exception(ErrorCodes::TOO_DEEP_SUBQUERIES, "Too deep subqueries. Maximum: {}", max_subquery_depth);
+        },
+        [&current_depth](const QueryTreeNodePtr & current_node)
+        {
+            if (current_node->getNodeType() == QueryTreeNodeType::QUERY)
+                --current_depth;
+        });
+
 }
 
 }

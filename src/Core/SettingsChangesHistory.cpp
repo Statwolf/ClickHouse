@@ -93,6 +93,7 @@ const VersionToSettingsChangesMap & getSettingsChangesHistory()
             {"query_plan_join_shard_by_pk_ranges", false, false, "New setting"},
             {"parallel_replicas_insert_select_local_pipeline", false, true, "Use local pipeline during distributed INSERT SELECT with parallel replicas"},
             {"parallel_hash_join_threshold", 0, 0, "New setting"},
+            {"enable_identifier_resolve_cache", false, false, "New setting to control the identifier resolution cache in the query analyzer (backport of #88043, disabled by default in this build)"},
             /// Release closed. Please use 25.5
         });
         addSettingsChanges(settings_changes_history, "25.3",

@@ -6321,6 +6321,11 @@ Allow new query analyzer.
     DECLARE(Bool, analyzer_compatibility_join_using_top_level_identifier, false, R"(
 Force to resolve identifier in JOIN USING from projection (for example, in `SELECT a + 1 AS b FROM t1 JOIN t2 USING (b)` join will be performed by `t1.a + 1 = t2.b`, rather then `t1.b = t2.b`).
 )", 0) \
+    DECLARE(Bool, enable_identifier_resolve_cache, false, R"(
+Enable the identifier resolution cache in the query analyzer. The cache shares resolved alias nodes to prevent AST explosion when the same alias is referenced multiple times.
+
+Disabled by default in this build (backport of ClickHouse PR #88043 to 25.4): upstream needed about twenty follow-up fixes for wrong results and `NOT_FOUND_COLUMN_IN_BLOCK` errors caused by this cache, and they are not included here. Enable it only for queries that need it (for example, deep chains of repeated aliases), and disable it again if incorrect results are suspected.
+)", 0) \
     \
     DECLARE(Timezone, session_timezone, "", R"(
 Sets the implicit time zone of the current session or query.
