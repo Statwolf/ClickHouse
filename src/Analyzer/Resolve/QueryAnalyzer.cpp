@@ -4292,6 +4292,23 @@ void QueryAnalyzer::resolveGroupByNode(QueryNode & query_node_typed, IdentifierR
         }
     }
 
+    /// Statwolf 25.4 (identifier resolve cache): register the Nullable copy of each key, so that tryCacheIdentifier refuses
+    /// a result containing it (see IdentifierResolveScope::nullable_group_by_key_copies). Only with the cache on.
+    if (!scope.nullable_group_by_keys.empty() && scope.context->getSettingsRef()[Setting::enable_identifier_resolve_cache])
+    {
+        for (const auto & key : scope.nullable_group_by_keys)
+        {
+            auto key_node_type = key.node->getNodeType();
+            if (key_node_type != QueryTreeNodeType::COLUMN && key_node_type != QueryTreeNodeType::CONSTANT
+                && key_node_type != QueryTreeNodeType::FUNCTION)
+                continue;
+
+            auto nullable_key_copy = key.node->clone();
+            nullable_key_copy->convertToNullable();
+            scope.nullable_group_by_key_copies.insert(std::move(nullable_key_copy));
+        }
+    }
+
     if (!scope.nullable_group_by_keys.empty())
     {
         resolved_expressions.clear();

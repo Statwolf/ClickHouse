@@ -149,8 +149,9 @@ bool subtreeContainsQueryOrUnion(const QueryTreeNodePtr & root)
 }
 
 /// Whether the subtree contains any node from `nodes`, using the set's
-/// hash-ignore-types comparison.
-bool subtreeContainsAnyNode(const QueryTreeNodePtr & root, const QueryTreeNodePtrWithHashIgnoreTypesSet & nodes)
+/// comparison (hash-ignore-types for `nullable_group_by_keys`).
+template <typename NodeSet>
+bool subtreeContainsAnyNode(const QueryTreeNodePtr & root, const NodeSet & nodes)
 {
     std::vector<QueryTreeNodePtr> nodes_to_process;
     nodes_to_process.push_back(root);
@@ -261,6 +262,10 @@ void IdentifierResolveScope::tryCacheIdentifier(
     /// would keep whichever nullability the first resolution baked in and corrupt
     /// later use sites in the opposite context.
     if (!nullable_group_by_keys.empty() && subtreeContainsAnyNode(result.resolved_identifier, nullable_group_by_keys))
+        return;
+
+    /// Statwolf 25.4: nor one that contains the Nullable copy of a key, which the lookup above misses for a constant key.
+    if (!nullable_group_by_key_copies.empty() && subtreeContainsAnyNode(result.resolved_identifier, nullable_group_by_key_copies))
         return;
 
     const bool needs_clone_on_retrieval = subtreeContainsQueryOrUnion(result.resolved_identifier);

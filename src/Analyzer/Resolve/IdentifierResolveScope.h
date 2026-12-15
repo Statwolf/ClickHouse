@@ -169,6 +169,16 @@ struct IdentifierResolveScope
 
     QueryTreeNodePtrWithHashIgnoreTypesSet nullable_group_by_keys;
 
+    /** Statwolf 25.4 (identifier resolve cache): the `group_by_use_nulls` copy of each key in `nullable_group_by_keys`,
+      * cloned and converted to Nullable as `resolveExpressionNode` does, compared with exact types and without aliases.
+      * Filled only with `enable_identifier_resolve_cache` and read only by `tryCacheIdentifier`. The ignore-types lookup in
+      * `nullable_group_by_keys` misses the copy of a constant key, because 25.4's `ConstantNode` hashes the Nullable column
+      * and compares the types even when asked to ignore them: the copy was cached and reused inside aggregate function
+      * arguments. Upstream registers the same copies in `nullable_group_by_keys` (#107050).
+      */
+    std::unordered_set<QueryTreeNodeWithHash<QueryTreeNodePtr, /*compare_aliases*/ false, /*compare_types*/ true>>
+        nullable_group_by_key_copies;
+
     /** It's possible that after a JOIN, a column in the projection has a type different from the column in the source table.
       * (For example, after join_use_nulls or USING column cast to supertype)
       * However, the column in the projection still refers to the table as its source.
