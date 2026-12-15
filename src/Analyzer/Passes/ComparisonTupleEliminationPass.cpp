@@ -81,8 +81,13 @@ public:
         else if (lhs_argument_node_type == QueryTreeNodeType::CONSTANT && rhs_argument_node_type == QueryTreeNodeType::FUNCTION)
             candidate = tryOptimizeComparisonTupleFunctionAndConstant(rhs_argument, lhs_argument, comparison_function_name);
 
-        if (candidate != nullptr && node->getResultType()->equals(*candidate->getResultType()))
-            node = candidate;
+        if (candidate == nullptr || !node->getResultType()->equals(*candidate->getResultType()))
+            return;
+
+        node = candidate;
+
+        /// A single-element tuple comparison is replaced by the comparison of its elements, which can be tuples too.
+        enterImpl(node);
     }
 
 private:
