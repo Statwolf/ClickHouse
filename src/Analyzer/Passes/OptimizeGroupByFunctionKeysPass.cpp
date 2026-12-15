@@ -16,6 +16,7 @@ namespace Setting
 {
     extern const SettingsBool group_by_use_nulls;
     extern const SettingsBool optimize_group_by_function_keys;
+    extern const SettingsBool enable_identifier_resolve_cache;
 }
 
 class OptimizeGroupByFunctionKeysVisitor : public InDepthQueryTreeVisitorWithContext<OptimizeGroupByFunctionKeysVisitor>
@@ -51,6 +52,15 @@ public:
             return;
 
         if (query->isGroupByWithCube() || query->isGroupByWithRollup())
+            return;
+
+        /// Statwolf 25.4 backport of #110721: also skip when a GROUP BY modifier produces rows where a grouping key is absent
+        /// from the set being aggregated: GROUPING SETS non-member sets and the WITH TOTALS row, where the key is output as
+        /// its column default. Dropping a key that is a function of other keys makes the output projection recompute it from
+        /// those keys' defaults (e.g. toString(number) from number = 0 gives '0' instead of the String default '').
+        /// Only with the identifier resolve cache on: with the cache off (the default in this build) keep 25.4's behaviour.
+        if (getSettings()[Setting::enable_identifier_resolve_cache]
+            && (query->isGroupByWithGroupingSets() || query->isGroupByWithTotals()))
             return;
 
         auto & group_by = query->getGroupBy().getNodes();
