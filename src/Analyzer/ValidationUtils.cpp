@@ -147,9 +147,11 @@ namespace
 class ValidateGroupByColumnsVisitor : public ConstInDepthQueryTreeVisitor<ValidateGroupByColumnsVisitor>
 {
 public:
-    explicit ValidateGroupByColumnsVisitor(const QueryTreeNodes & group_by_keys_nodes_, const QueryTreeNodePtr & query_node_)
+    explicit ValidateGroupByColumnsVisitor(
+        const QueryTreeNodes & group_by_keys_nodes_, const QueryTreeNodePtr & query_node_, bool grouping_arguments_ignore_aliases_)
         : group_by_keys_nodes(group_by_keys_nodes_)
         , query_node(query_node_)
+        , grouping_arguments_ignore_aliases(grouping_arguments_ignore_aliases_)
     {}
 
     void visitImpl(const QueryTreeNodePtr & node)
@@ -173,7 +175,12 @@ public:
 
                 for (const auto & group_by_key_node : group_by_keys_nodes)
                 {
-                    if (grouping_function_arguments_node->isEqual(*group_by_key_node))
+                    /// Statwolf 25.4 backport of #136520: compare without aliases (and with column sources), as for any
+                    /// other expression equal to a key. A shared or cached node (identifier resolve cache) carries the
+                    /// aliases differently from the key. With the cache off (the default in this build) keep 25.4's
+                    /// comparison with aliases, so that the default path is unchanged.
+                    if (grouping_arguments_ignore_aliases ? compareGroupByKeys(grouping_function_arguments_node, group_by_key_node)
+                                                          : grouping_function_arguments_node->isEqual(*group_by_key_node))
                     {
                         found_argument_in_group_by_keys = true;
                         break;
@@ -232,6 +239,7 @@ private:
 
     const QueryTreeNodes & group_by_keys_nodes;
     const QueryTreeNodePtr & query_node;
+    const bool grouping_arguments_ignore_aliases;
 };
 
 }
@@ -344,7 +352,7 @@ void validateAggregates(const QueryTreeNodePtr & query_node, AggregatesValidatio
 
     if (has_aggregation)
     {
-        ValidateGroupByColumnsVisitor validate_group_by_columns_visitor(group_by_keys_nodes, query_node);
+        ValidateGroupByColumnsVisitor validate_group_by_columns_visitor(group_by_keys_nodes, query_node, params.grouping_arguments_ignore_aliases);
 
         if (query_node_typed.hasHaving())
             validate_group_by_columns_visitor.visit(query_node_typed.getHaving());

@@ -12,6 +12,8 @@ void validateFilters(const QueryTreeNodePtr & query_node);
 struct AggregatesValidationParams
 {
     bool group_by_use_nulls = false;
+    /// Statwolf 25.4 backport of #136520, on only with `enable_identifier_resolve_cache` (see ValidationUtils.cpp).
+    bool grouping_arguments_ignore_aliases = false;
 };
 
 /** Validate aggregates in query node.
