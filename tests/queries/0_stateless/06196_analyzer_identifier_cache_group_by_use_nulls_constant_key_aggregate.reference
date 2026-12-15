@@ -1,0 +1,18 @@
+w1	sumIf(w1, greater(1, 1))
+Nullable(UInt8)	UInt64
+1	0
+y2	y5	sumIf(y5, z4)
+Nullable(Bool)	Nullable(UInt8)	UInt64
+true	1	0
+w1	sumIf(w1, greater(1, 1))
+Nullable(UInt8)	UInt64
+1	0
+w1	sumIf(w1, greater(1, 1))
+Nullable(UInt8)	UInt64
+1	0
+y2	y5	sumIf(y5, z4)
+Nullable(Bool)	Nullable(UInt8)	UInt64
+true	1	0
+w1	sumIf(w1, greater(1, 1))
+Nullable(UInt8)	UInt64
+1	0

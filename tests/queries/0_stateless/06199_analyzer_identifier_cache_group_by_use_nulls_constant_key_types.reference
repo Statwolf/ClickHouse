@@ -1,0 +1,30 @@
+x5	minus(max(1), min(x5))
+Nullable(UInt8)	Int16
+1	g0	g2	y3	g11	z7
+UInt8	UInt8	Nullable(UInt8)	Int64	Nullable(UInt8)	Nullable(Int64)
+max(w1)
+UInt8
+1
+x8
+UInt8
+1
+z4	sumIf(z4, 1)	z4
+Nullable(Int64)	Int64	Nullable(Int64)
+1	48	1
+x1	sum(plus(x1, 1))
+Nullable(UInt8)	UInt64
+x5	minus(max(1), min(x5))
+Nullable(UInt8)	Int16
+1	g0	g2	y3	g11	z7
+UInt8	UInt8	Nullable(UInt8)	Int64	Nullable(UInt8)	Nullable(Int64)
+max(w1)
+UInt8
+1
+x8
+UInt8
+1
+z4	sumIf(z4, 1)	z4
+Nullable(Int64)	Int64	Nullable(Int64)
+1	48	1
+x1	sum(plus(x1, 1))
+Nullable(UInt8)	UInt64

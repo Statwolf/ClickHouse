@@ -1,0 +1,33 @@
+x7	y10	g5	z8	y6	g4
+Nullable(UInt8)	UInt64	Nullable(UInt8)	Int32	UInt64	Nullable(String)
+0	1	0	0	1	abc
+0	2	0	0	2	
+0	4	0	0	2	ba
+0	4	0	0	2	ab
+0	3	0	0	3	A
+0	12	0	0	4	bab
+0	9	0	0	5	x%y
+0	11	0	0	5	a
+0	11	0	0	1	b
+0	5	0	0	1	c
+count()
+UInt64
+10
+x7	y10	g5	z8	y6	g4
+Nullable(UInt8)	UInt64	Nullable(UInt8)	Int32	UInt64	Nullable(String)
+0	1	0	0	1	abc
+0	2	0	0	2	
+0	4	0	0	2	ba
+0	4	0	0	2	ab
+0	3	0	0	3	A
+0	12	0	0	4	bab
+0	9	0	0	5	x%y
+0	11	0	0	5	a
+0	11	0	0	1	b
+0	5	0	0	1	c
+count()
+UInt64
+10
+count()
+UInt64
+10

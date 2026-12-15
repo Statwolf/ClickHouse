@@ -1,0 +1,30 @@
+and(less(1, y6), less(y6, 7))	grouping(g3)
+UInt8	UInt64
+0	0
+grouping(z3)	y6	g4
+UInt64	UInt8	UInt8
+0	0	0
+0	1	1
+1
+UInt8
+1
+1	grouping(g3)	g3
+UInt8	UInt64	UInt8
+1	0	1
+and(less(1, y6), less(y6, 7))	grouping(g3)
+UInt8	UInt64
+0	0
+grouping(z3)	y6	g4
+UInt64	UInt8	UInt8
+0	0	0
+0	1	1
+1
+UInt8
+1
+1	grouping(g3)	g3
+UInt8	UInt64	UInt8
+1	0	1
+g	k	count()
+UInt64	UInt64	UInt64
+0	1	1
+0	2	1
