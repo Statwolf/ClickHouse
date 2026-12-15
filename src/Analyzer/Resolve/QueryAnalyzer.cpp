@@ -5708,6 +5708,11 @@ void QueryAnalyzer::resolveQuery(const QueryTreeNodePtr & query_node, Identifier
     if (query_node_typed.hasGroupBy())
         resolveGroupByNode(query_node_typed, scope);
 
+    /// Statwolf 25.4 backport of #88043: with the identifier resolve cache disabled (the default in this build),
+    /// keep 25.4's condition exactly (clear whenever group_by_use_nulls is set, also for GROUPING SETS (())).
+    if (scope.group_by_use_nulls && !scope.context->getSettingsRef()[Setting::enable_identifier_resolve_cache])
+        resolved_expressions.clear();
+
     if (query_node_typed.hasHaving())
         resolveExpressionNode(query_node_typed.getHaving(), scope, false /*allow_lambda_expression*/, false /*allow_table_expression*/);
 
