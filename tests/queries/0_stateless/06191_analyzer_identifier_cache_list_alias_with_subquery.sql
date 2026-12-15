@@ -1,16 +1,10 @@
--- An alias that resolves into a list of columns (`untuple`, or a matcher chosen by a constant `if`/`multiIf`)
--- and contains a subquery is referenced several times.
+-- An alias that resolves into a list of columns (`untuple`) and contains a subquery is referenced several times.
+-- Backport to 25.4: upstream also tests a matcher chosen by a constant `if`/`multiIf` (`if(1, * APPLY (x -> (SELECT isNull(x))), number) AS r`);
+-- 25.4 rejects its correlated subquery (UNSUPPORTED_METHOD) and cannot reference such an alias twice (no #140191), so only `untuple` is kept.
 
 SET enable_identifier_resolve_cache = 1;
-
-SELECT if(1, * APPLY (x -> (SELECT isNull(x))), number) AS r FROM zeros(3) WHERE r = 0 AND r != 3;
-SELECT multiIf(1, * APPLY (x -> (SELECT isNull(x))), number) AS r FROM zeros(3) WHERE r = 0 AND r != 3;
 SELECT untuple(tuple(number IN (SELECT 1), number)) AS t, t, t FROM numbers(3) ORDER BY number;
 
--- The same list without a subquery.
-SELECT if(1, * APPLY (x -> isNull(x)), number) AS r FROM zeros(3) WHERE r = 0 AND r != 3;
-
--- Backport to 25.4: the cache is off by default here, so run the untuple case and the control with the cache off too.
+-- The cache is off by default in this build: the same query with the cache off.
 SET enable_identifier_resolve_cache = 0;
 SELECT untuple(tuple(number IN (SELECT 1), number)) AS t, t, t FROM numbers(3) ORDER BY number;
-SELECT if(1, * APPLY (x -> isNull(x)), number) AS r FROM zeros(3) WHERE r = 0 AND r != 3;
