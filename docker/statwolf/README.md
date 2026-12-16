@@ -25,11 +25,17 @@ Analyzer (backports)
   `enable_identifier_resolve_cache` defaults to 0 (upstream: 1), because upstream needed a long tail of fixes for
   wrong results / NOT_FOUND_COLUMN_IN_BLOCK caused by the cache. Turn it on per query or in a profile
   (`SET enable_identifier_resolve_cache = 1`). With it off, the analyzer behaves as stock 25.4.5.24.
-- cache follow-ups (upstream fixes that apply to 25.4): #108553, #123414, #122017, #124546, #122512 (partial: bottom-up
-  constant-`if` folding, only with the cache on), #123925, #122726, #134522, #141870 (open upstream).
-- known open upstream with the cache ON (no fix exists): #116947 (cross-shadowing aliases `x AS y, y AS x`),
-  #109044 (cyclic alias), #122530 (Distributed + `optimize_skip_unused_shards`), #117904 (constant `if` folding can
-  merge ROLLUP/CUBE keys).
+- cache follow-ups (upstream fixes that apply to 25.4): #108553, #123414, #122017, #124546, #123925, #122726, #134522,
+  #141870 (open upstream), #122512 + #129954 (`IfConstantConditionPass`: bottom-up constant-`if` folding with the guard
+  against merging ROLLUP/CUBE/GROUPING SETS keys, #117904), #110721 (analyzer part), #136520. Statwolf's own guard: a
+  cached alias never carries the Nullable copy of a `group_by_use_nulls` key (instead of the larger #107050).
+  All of these act only with the cache on; with it off the code paths are 25.4's.
+- tested against stock 25.4.5.24 with differential fuzzing: 100,000 generated alias/GROUP BY queries, cache off and on,
+  plus ~380k AST-fuzzed queries. The fixes for its findings are in this branch: one cache-off type regression (Bool vs
+  UInt8) and the cache-on wrong results; tests 06192-06199 cover them.
+- known differences with the cache ON: #116947 (cross-shadowing aliases `x AS y, y AS x`), #109044 (cyclic alias),
+  #122530 (Distributed + `optimize_skip_unused_shards`), all open upstream; some OR/AND chains return Bool instead of
+  UInt8 (as upstream before `8191c9724c66`); projection column names can use the alias name (as upstream).
 
 Superseded branches (ancestors of this one, kept for history): `sequencematch-fast-matcher-25.4.5.24`,
 `sequencematch-fast-matcher-capture-25.4.5.24`; `sequencematch-events-variants-25.4.5.24` is the older line
