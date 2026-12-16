@@ -1,5 +1,6 @@
 #include <Analyzer/Resolve/IdentifierResolveScope.h>
 
+#include <Analyzer/ConstantNode.h>
 #include <Analyzer/QueryNode.h>
 #include <Analyzer/UnionNode.h>
 #include <Analyzer/Utils.h>
@@ -167,6 +168,11 @@ bool subtreeContainsAnyNode(const QueryTreeNodePtr & root, const NodeSet & nodes
         for (const auto & child : node->getChildren())
             if (child)
                 nodes_to_process.push_back(child);
+
+        /// Statwolf 25.4: a constant folded from an expression that contains a key (or its Nullable copy) keeps that
+        /// expression only as its source expression, which is not a child. Its type still depends on the key.
+        if (const auto * constant_node = node->as<ConstantNode>(); constant_node && constant_node->hasSourceExpression())
+            nodes_to_process.push_back(constant_node->getSourceExpression());
     }
 
     return false;
