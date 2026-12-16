@@ -12,7 +12,9 @@ sequenceMatch family
 - memoized sequenceMatch backtracking ("fast matcher", O(actions * events * log events)); exceeding the
   iteration budget is treated as "no match" instead of failing the query with TOO_SLOW
 - two-sided time conditions `(?t>=X&&t<=Y)`
-- sequenceMatchEvents*WithCapture (per-step JSON captures)
+- sequenceMatchEvents*WithCapture (per-step JSON captures). A NULL capture is a value; a row whose timestamp or a
+  condition is NULL is skipped, as in sequenceMatchEvents. Known: with the -If combinator a row with a NULL capture is
+  skipped too
 
 Server fixes (backports)
 - #127368: do not hold the dictionaries loader lock while destroying a dictionary (open upstream; adapted to 25.4:
@@ -36,6 +38,10 @@ Analyzer (backports)
 - known differences with the cache ON: #116947 (cross-shadowing aliases `x AS y, y AS x`), #109044 (cyclic alias),
   #122530 (Distributed + `optimize_skip_unused_shards`), all open upstream; some OR/AND chains return Bool instead of
   UInt8 (as upstream before `8191c9724c66`); projection column names can use the alias name (as upstream).
+  Three 25.4 bugs show up in more query shapes with the cache on, because constant-`if` folding now keeps the
+  aggregate: `GROUP BY ROLLUP/CUBE` of a constant key can lose the subtotal row (fixed upstream by #97504), an outer
+  WHERE on a subquery with HAVING can fail with NOT_FOUND_COLUMN_IN_BLOCK, and a dead `if` branch with an invalid
+  `IN` can fail with TYPE_MISMATCH. Their fixes would change the cache-off path, so they are not taken.
 
 Superseded branches (ancestors of this one, kept for history): `sequencematch-fast-matcher-25.4.5.24`,
 `sequencematch-fast-matcher-capture-25.4.5.24`; `sequencematch-events-variants-25.4.5.24` is the older line
