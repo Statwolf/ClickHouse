@@ -205,6 +205,9 @@ public:
     AggregateFunctionSequenceMatchEventsWithCapture(const DataTypes & arguments, const Array & params, const String & pattern_)
         : Base(arguments, params, pattern_, makeResultType(arguments), (arguments.size() - 1) / 2)
     {
+        /// Only the instance made by getOwnNullAdapter can have a Nullable timestamp or conditions.
+        for (size_t i = 0; i <= this->num_conditions; ++i)
+            nullable_events_arguments[i] = arguments[i]->isNullable();
     }
 
     String getName() const override
@@ -221,12 +224,13 @@ public:
 
     bool allocatesMemoryInArena() const override { return true; }
 
-    /// A NULL capture is a value of the result (capture = NULL), not a row to skip: handle Nullable capture
-    /// arguments here rather than through the -Null combinator, which would drop those rows from matching ...
+    /// A NULL capture is a value of the result (capture = NULL), not a row to skip: handle Nullable arguments
+    /// here (see add) rather than through the -Null combinator, which would drop those rows from matching ...
     AggregateFunctionPtr getOwnNullAdapter(
-        const AggregateFunctionPtr & nested_function, const DataTypes &, const Array &, const AggregateFunctionProperties &) const override
+        const AggregateFunctionPtr &, const DataTypes & arguments, const Array & params, const AggregateFunctionProperties &) const override
     {
-        return nested_function;
+        /// This function again, with the Nullable argument types: those of the columns add() gets.
+        return std::make_shared<AggregateFunctionSequenceMatchEventsWithCapture>(arguments, params, params.front().safeGet<String>());
     }
 
     /// ... and would turn the whole function into NULL for a NULL literal capture.
@@ -236,6 +240,30 @@ public:
         for (size_t i = 1 + this->num_conditions; i <= 2 * this->num_conditions; ++i)
             captures.insert(i);
         return captures;
+    }
+
+    /// As the -Null combinator does for the twin: a row whose timestamp or a condition is NULL is skipped, the
+    /// others are read from the nested columns. The capture columns are passed as they are (see serializeCapture).
+    void add(AggregateDataPtr __restrict place, const IColumn ** columns, size_t row_num, Arena * arena) const override
+    {
+        if (nullable_events_arguments.none())
+        {
+            Base::add(place, columns, row_num, arena);
+            return;
+        }
+
+        const IColumn * nested_columns[1 + 2 * max_events];
+        std::copy_n(columns, 1 + 2 * this->num_conditions, nested_columns);
+        for (size_t i = 0; i <= this->num_conditions; ++i)
+        {
+            if (!nullable_events_arguments[i])
+                continue;
+            const auto & nullable_column = assert_cast<const ColumnNullable &>(*columns[i]);
+            if (nullable_column.isNullAt(row_num))
+                return;
+            nested_columns[i] = &nullable_column.getNestedColumn();
+        }
+        Base::add(place, nested_columns, row_num, arena);
     }
 
     /// The JSON type of the captures: that of the capture arguments that are not NULL literals (the
@@ -252,10 +280,11 @@ public:
         return DataTypeFactory::instance().get("JSON");
     }
 
+    /// `t` is not Nullable: a row with a NULL timestamp is skipped.
     static DataTypePtr makeResultType(const DataTypes & arguments)
     {
         DataTypePtr event = std::make_shared<DataTypeTuple>(
-            DataTypes{arguments[0], makeNullable(captureType(arguments))}, Strings{"t", "capture"});
+            DataTypes{removeNullable(arguments[0]), makeNullable(captureType(arguments))}, Strings{"t", "capture"});
         DataTypePtr chain = std::make_shared<DataTypeArray>(event);
         if constexpr (variant == SequenceEventsVariant::All)
             return std::make_shared<DataTypeArray>(chain);
@@ -319,6 +348,9 @@ private:
         }
         chain_to.getOffsets().push_back(chain_to.getOffsets().back() + match.size());
     }
+
+    /// [0]: the timestamp, [i]: condition i
+    std::bitset<max_events + 1> nullable_events_arguments;
 };
 
 template <typename T, typename Data>
