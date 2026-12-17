@@ -1,7 +1,7 @@
 #pragma once
 
-/// Internal to AggregateFunctionSequenceMatch.cpp: the state of the sequenceMatch family, the pattern
-/// parser and the backtracking matcher.
+/// Internal to AggregateFunctionSequenceMatch.cpp and AggregateFunctionSequenceMatchWithCapture.cpp:
+/// the state of the sequenceMatch family, the pattern parser and the backtracking matcher.
 
 #include <AggregateFunctions/Helpers.h>
 #include <AggregateFunctions/AggregateFunctionFactory.h>
@@ -16,6 +16,7 @@
 #include <Columns/ColumnsNumber.h>
 #include <Core/DecimalFunctions.h>
 #include <DataTypes/DataTypeArray.h>
+#include <DataTypes/DataTypeNullable.h>
 #include <DataTypes/DataTypesNumber.h>
 #include <Functions/array/length.h>
 #include <IO/ReadBufferFromMemory.h>
@@ -79,6 +80,8 @@ struct AggregateFunctionSequenceMatchData final
     using TimestampEvents = std::pair<Timestamp, Events>;
     using Comparator = ComparePairFirst<std::less>;
 
+    static constexpr bool stores_captures = false;
+
     bool sorted = true;
     PODArrayWithStackMemory<TimestampEvents, 64> events_list;
     /// sequenceMatch conditions met at least once in events_list
@@ -95,7 +98,7 @@ struct AggregateFunctionSequenceMatchData final
         }
     }
 
-    void merge(const AggregateFunctionSequenceMatchData & other)
+    void merge(const AggregateFunctionSequenceMatchData & other, Arena *)
     {
         if (other.events_list.empty())
             return;
@@ -126,7 +129,7 @@ struct AggregateFunctionSequenceMatchData final
         }
     }
 
-    void deserialize(ReadBuffer & buf)
+    void deserialize(ReadBuffer & buf, Arena *)
     {
         readBinary(sorted, buf);
 
@@ -170,23 +173,27 @@ template <typename T, typename Data, typename Derived>
 class AggregateFunctionSequenceBase : public IAggregateFunctionDataHelper<Data, Derived>
 {
 public:
-    AggregateFunctionSequenceBase(const DataTypes & arguments, const Array & params, const String & pattern_, const DataTypePtr & result_type_)
+    /// `num_conditions_`: how many arguments after the timestamp are conditions (default: all of them;
+    /// the WithCapture functions have one capture argument per condition after the conditions).
+    AggregateFunctionSequenceBase(const DataTypes & arguments, const Array & params, const String & pattern_, const DataTypePtr & result_type_,
+        size_t num_conditions_ = std::numeric_limits<size_t>::max())
         : IAggregateFunctionDataHelper<Data, Derived>(arguments, params, result_type_)
         , pattern(pattern_)
     {
-        arg_count = arguments.size();
+        num_conditions = num_conditions_ == std::numeric_limits<size_t>::max() ? arguments.size() - 1 : num_conditions_;
 
         /// Timestamps are kept at the precision of the argument, but the durations in the `(?t...)` conditions of
         /// the pattern are always seconds, so that the same pattern keeps its meaning when a column changes from
         /// `DateTime` to `DateTime64` (or between two `DateTime64` scales). Remember how many ticks of the
         /// argument one second is, to scale the durations when they are compared - see `timeConditionSatisfied`.
-        if (const auto * date_time64_type = typeid_cast<const DataTypeDateTime64 *>(arguments.front().get()))
+        /// (The timestamp is Nullable only in the instance a WithCapture function makes as its own null adapter.)
+        if (const auto * date_time64_type = typeid_cast<const DataTypeDateTime64 *>(removeNullable(arguments.front()).get()))
             time_scale_multiplier = DecimalUtils::scaleMultiplier<Int64>(date_time64_type->getScale());
 
         parsePattern();
     }
 
-    void add(AggregateDataPtr __restrict place, const IColumn ** columns, const size_t row_num, Arena *) const override
+    void add(AggregateDataPtr __restrict place, const IColumn ** columns, const size_t row_num, Arena * arena) const override
     {
         typename Data::Timestamp timestamp;
         if constexpr (is_decimal<T>)
@@ -195,18 +202,21 @@ public:
             timestamp = assert_cast<const ColumnVector<T> *>(columns[0])->getData()[row_num];
 
         typename Data::Events events;
-        for (const auto i : collections::range(1, arg_count))
+        for (const auto i : collections::range(1, num_conditions + 1))
         {
             const auto event = assert_cast<const ColumnUInt8 *>(columns[i])->getData()[row_num];
             events.set(i - 1, event);
         }
 
-        this->data(place).add(timestamp, events);
+        if constexpr (Data::stores_captures)
+            this->data(place).add(timestamp, events, columns + 1 + num_conditions, row_num, *arena);
+        else
+            this->data(place).add(timestamp, events);
     }
 
-    void mergeImpl(AggregateDataPtr __restrict place, ConstAggregateDataPtr rhs, Arena *) const override
+    void mergeImpl(AggregateDataPtr __restrict place, ConstAggregateDataPtr rhs, Arena * arena) const override
     {
-        this->data(place).merge(this->data(rhs));
+        this->data(place).merge(this->data(rhs), arena);
     }
 
     void serialize(ConstAggregateDataPtr __restrict place, WriteBuffer & buf, std::optional<size_t> /* version */) const override
@@ -214,9 +224,9 @@ public:
         this->data(place).serialize(buf);
     }
 
-    void deserialize(AggregateDataPtr __restrict place, ReadBuffer & buf, std::optional<size_t> /* version */, Arena *) const override
+    void deserialize(AggregateDataPtr __restrict place, ReadBuffer & buf, std::optional<size_t> /* version */, Arena * arena) const override
     {
-        this->data(place).deserialize(buf);
+        this->data(place).deserialize(buf, arena);
     }
 
     [[nodiscard]] bool haveSameStateRepresentationImpl(const IAggregateFunction & rhs) const override
@@ -268,6 +278,7 @@ private:
     {
         actions.clear();
         actions.emplace_back(PatternActionType::KleeneStar);
+        step_conditions.clear();
 
         dfa_states.clear();
         dfa_states.emplace_back(true);
@@ -410,10 +421,11 @@ private:
                     if (pos == prev_pos)
                         throw_exception("Could not parse number");
 
-                    if (event_number == 0 || event_number > arg_count - 1)
+                    if (event_number == 0 || event_number > num_conditions)
                         throw Exception(ErrorCodes::BAD_ARGUMENTS, "Event number {} is out of range", event_number);
 
                     actions.emplace_back(PatternActionType::SpecificEvent, event_number - 1);
+                    step_conditions.push_back(event_number - 1);
                     dfa_states.back().transition = DFATransition::SpecificEvent;
                     dfa_states.back().event = static_cast<uint32_t>(event_number - 1);
                     dfa_states.emplace_back();
@@ -1467,6 +1479,13 @@ private:
     using DFAStates = VectorWithMemoryTracking<DFAState>;
 
 protected:
+    /// The condition (0-based) of each `(?N)` step of the pattern, in pattern order. The matcher records
+    /// matched events as a prefix of these steps, so the k-th recorded event matched step_conditions[k].
+    VectorWithMemoryTracking<size_t> step_conditions;
+
+    /// Number of condition arguments (after the timestamp).
+    size_t num_conditions;
+
     /// `True` if the parsed pattern contains time assertions (?t...), `false` otherwise.
     bool pattern_has_time{};
     /// sequenceMatch conditions met at least once in the pattern
@@ -1474,7 +1493,6 @@ protected:
 
 private:
     std::string pattern;
-    size_t arg_count;
     /// Multiplier from seconds - the unit of the `(?t...)` durations in the pattern - to the ticks of the
     /// timestamp argument. `1` for every accepted type except `DateTime64`, where it is `10 ^ scale`.
     Int64 time_scale_multiplier = 1;

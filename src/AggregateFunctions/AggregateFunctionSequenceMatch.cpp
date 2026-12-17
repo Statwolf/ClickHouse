@@ -249,6 +249,8 @@ AggregateFunctionPtr createAggregateFunctionSequenceBase(
 
 }
 
+void registerAggregateFunctionsSequenceMatchWithCapture(AggregateFunctionFactory & factory);
+
 void registerAggregateFunctionsSequenceMatch(AggregateFunctionFactory & factory);
 void registerAggregateFunctionsSequenceMatch(AggregateFunctionFactory & factory)
 {
@@ -258,6 +260,7 @@ void registerAggregateFunctionsSequenceMatch(AggregateFunctionFactory & factory)
     factory.registerFunction("sequenceMatchEventsFirst", {createAggregateFunctionSequenceBase<AggregateFunctionSequenceMatchEventsFirst, AggregateFunctionSequenceMatchData>, {.description = R"DOC(A variant of sequenceMatch that returns the timestamps of the first (chronologically) non-overlapping chain of events that matched the given pattern.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}});
     factory.registerFunction("sequenceMatchEventsLast", {createAggregateFunctionSequenceBase<AggregateFunctionSequenceMatchEventsLast, AggregateFunctionSequenceMatchData>, {.description = R"DOC(A variant of sequenceMatch that returns the timestamps of the last (chronologically) non-overlapping chain of events that matched the given pattern.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}});
     factory.registerFunction("sequenceMatchEventsAll", {createAggregateFunctionSequenceBase<AggregateFunctionSequenceMatchEventsAll, AggregateFunctionSequenceMatchData>, {.description = R"DOC(A variant of sequenceMatch that returns the timestamps of all non-overlapping chains of events that matched the given pattern.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}});
+    registerAggregateFunctionsSequenceMatchWithCapture(factory);
 }
 
 }
