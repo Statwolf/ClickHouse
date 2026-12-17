@@ -54,6 +54,11 @@ binary that went through the tests (stateless suite, fuzzers, ASan twin, perf), 
 `Release` (-O3, no debug info, no ThinLTO; same x86-64 baseline as official builds: SSE4.2/PCLMUL/POPCNT, no AVX) and
 packed with the `Dockerfile` below. `run_build.sh` builds the same source as RelWithDebInfo + ThinLTO.
 
+The runtime image also carries what the production container used to get by hand: `python3` (3.10, the base
+image's Ubuntu 22.04) with the pip packages pinned in `requirements-udf.txt` (the production `pip freeze` of
+2026-12-17), for the executable UDFs in `user_scripts` and the venv there, and `nano`. No credentials or keys are
+baked in: mount them.
+
     docker/statwolf/run_build.sh [cpus=64] [memory=128g]
 
 Clones this branch from GitHub inside a toolchain image (clang/lld 20, Rust nightly-2025-07-07),

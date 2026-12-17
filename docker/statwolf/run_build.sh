@@ -20,5 +20,6 @@ $D run --rm --name "ch-build-$TAG" --memory="$MEMORY" --memory-swap="$MEMORY" --
     -e JOBS="$CPUS" -e LTO_JOBS=$(( CPUS * 3 / 4 )) -e CHECK_FIRST="${CHECK_FIRST:-}" -v "$PWD/build.sh:/build.sh:ro" -v "$PWD/out:/out" \
     "ch-toolchain-$TAG" bash /build.sh
 echo "== runtime image statwolf/clickhouse:$TAG"
+cp requirements-udf.txt out/
 DOCKER_BUILDKIT=1 $D build --progress=plain -f Dockerfile -t "statwolf/clickhouse:$TAG" out
 echo "== DONE"
