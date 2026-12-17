@@ -237,6 +237,23 @@ public:
 
     [[nodiscard]] bool allocatesMemoryInArena() const override { return true; }
 
+    /// A NULL capture is a value of the result (capture = NULL), not a row to skip: handle Nullable capture
+    /// arguments here rather than through the -Null combinator, which would drop those rows from matching ...
+    AggregateFunctionPtr getOwnNullAdapter(
+        const AggregateFunctionPtr & nested_function, const DataTypes &, const Array &, const AggregateFunctionProperties &) const override
+    {
+        return nested_function;
+    }
+
+    /// ... and would turn the whole function into NULL for a NULL literal capture.
+    UnorderedSetWithMemoryTracking<size_t> getArgumentsThatCanBeOnlyNull() const override
+    {
+        UnorderedSetWithMemoryTracking<size_t> captures;
+        for (size_t i = 1 + this->num_conditions; i <= 2 * this->num_conditions; ++i)
+            captures.insert(i);
+        return captures;
+    }
+
     /// The JSON type of the captures: that of the capture arguments that are not NULL literals (the
     /// factory checks they all have the same one), or plain JSON if all of them are.
     static DataTypePtr captureType(const DataTypes & arguments)
