@@ -234,7 +234,10 @@ private:
         TimeLess,
         TimeGreaterOrEqual,
         TimeGreater,
-        TimeEqual
+        TimeEqual,
+        /// `(?t>=X&&t<=Y)`: the time since the previous event lies in the range from `extra` to `upper`
+        /// (inclusive bounds unless `lower_strict` / `upper_strict`)
+        TimeRange
     };
 
     struct PatternAction final
@@ -245,6 +248,13 @@ private:
         /// timestamp type, because at a high `DateTime64` scale the same duration does not necessarily
         /// fit into the type - see `timeConditionSatisfied`.
         std::uint64_t extra{};
+        /// Upper bound of a TimeRange in seconds (`extra` is its lower bound).
+        std::uint64_t upper{};
+        /// Whether the bounds of a TimeRange exclude the bound itself. Only for `DateTime64`: for the other
+        /// timestamp types, which count whole seconds, the parser normalizes `t>X` to `t>=X+1` and `t<Y` to
+        /// `t<=Y-1`, as the fork for 25.4 does. With sub-second ticks that normalization would be wrong.
+        bool lower_strict = false;
+        bool upper_strict = false;
 
         PatternAction() = default;
         explicit PatternAction(const PatternActionType type_, const std::uint64_t extra_ = 0) : type{type_}, extra{extra_} {}
@@ -290,30 +300,99 @@ private:
             {
                 if (match("t"))
                 {
-                    PatternActionType type = {};
+                    const auto parse_time_operand = [&]
+                    {
+                        PatternActionType operand_type = {};
 
-                    if (match("<="))
-                        type = PatternActionType::TimeLessOrEqual;
-                    else if (match("<"))
-                        type = PatternActionType::TimeLess;
-                    else if (match(">="))
-                        type = PatternActionType::TimeGreaterOrEqual;
-                    else if (match(">"))
-                        type = PatternActionType::TimeGreater;
-                    else if (match("=="))
-                        type = PatternActionType::TimeEqual;
-                    else
-                        throw_exception("Unknown time condition");
+                        if (match("<="))
+                            operand_type = PatternActionType::TimeLessOrEqual;
+                        else if (match("<"))
+                            operand_type = PatternActionType::TimeLess;
+                        else if (match(">="))
+                            operand_type = PatternActionType::TimeGreaterOrEqual;
+                        else if (match(">"))
+                            operand_type = PatternActionType::TimeGreater;
+                        else if (match("=="))
+                            operand_type = PatternActionType::TimeEqual;
+                        else
+                            throw_exception("Unknown time condition");
 
-                    UInt64 duration = 0;
-                    const auto * prev_pos = pos;
-                    ReadBufferFromMemory duration_buf(pos, end - pos);
-                    /// Both checks are load-bearing: a lone sign is consumed and then rejected,
-                    /// while a leading non-digit is rejected without consuming anything.
-                    const bool parsed_duration = tryReadIntText(duration, duration_buf);
-                    pos += duration_buf.count();
-                    if (pos == prev_pos || !parsed_duration)
-                        throw_exception("Could not parse number");
+                        UInt64 operand_duration = 0;
+                        const auto * prev_pos = pos;
+                        ReadBufferFromMemory duration_buf(pos, end - pos);
+                        /// Both checks are load-bearing: a lone sign is consumed and then rejected,
+                        /// while a leading non-digit is rejected without consuming anything.
+                        const bool parsed_duration = tryReadIntText(operand_duration, duration_buf);
+                        pos += duration_buf.count();
+                        if (pos == prev_pos || !parsed_duration)
+                            throw_exception("Could not parse number");
+                        return std::pair{operand_type, operand_duration};
+                    };
+
+                    auto [type, duration] = parse_time_operand();
+                    PatternAction action(type, duration);
+
+                    /// A two-sided bound, e.g. '(?t>=86400&&t<=604800)': more than a day but at most a week
+                    /// after the previous event. Stored as one TimeRange action.
+                    if (match("&&"))
+                    {
+                        static constexpr auto equal_not_combinable
+                            = "Time condition 't==' cannot be combined with '&&', use it as a standalone condition";
+                        if (type == PatternActionType::TimeEqual)
+                            throw Exception(ErrorCodes::BAD_ARGUMENTS, equal_not_combinable);
+                        if (!match("t"))
+                            throw_exception("Expected 't' after '&&' in time condition "
+                                "(both operands must be written out, e.g. '(?t>=10&&t<=30)'), found");
+
+                        auto [second_type, second_duration] = parse_time_operand();
+                        if (second_type == PatternActionType::TimeEqual)
+                            throw Exception(ErrorCodes::BAD_ARGUMENTS, equal_not_combinable);
+                        if (pos + 2 <= end && 0 == memcmp(pos, "&&", 2))
+                            throw_exception("Only one '&&' is allowed in a time condition, found");
+
+                        const auto is_lower_bound = [](PatternActionType t)
+                        { return t == PatternActionType::TimeGreaterOrEqual || t == PatternActionType::TimeGreater; };
+                        if (is_lower_bound(type) == is_lower_bound(second_type))
+                            throw Exception(ErrorCodes::BAD_ARGUMENTS,
+                                "Time condition with '&&' must combine one lower bound ('t>' or 't>=') with one upper bound "
+                                "('t<' or 't<='), but both operands are {} bounds", is_lower_bound(type) ? "lower" : "upper");
+                        if (!is_lower_bound(type))
+                        {
+                            std::swap(type, second_type);
+                            std::swap(duration, second_duration);
+                        }
+
+                        action = PatternAction(PatternActionType::TimeRange, duration);
+                        action.upper = second_duration;
+                        action.lower_strict = type == PatternActionType::TimeGreater;
+                        action.upper_strict = second_type == PatternActionType::TimeLess;
+
+                        if (action.lower_strict && duration == std::numeric_limits<UInt64>::max())
+                            throw Exception(ErrorCodes::BAD_ARGUMENTS,
+                                "Time condition 't>{}' can never be satisfied, the range is empty", duration);
+                        if (action.upper_strict && second_duration == 0)
+                            throw Exception(ErrorCodes::BAD_ARGUMENTS, "Time condition 't<0' can never be satisfied, the range is empty");
+
+                        if (time_scale_multiplier == 1)
+                        {
+                            /// Whole seconds: normalize to inclusive bounds.
+                            if (action.lower_strict)
+                                ++action.extra;
+                            if (action.upper_strict)
+                                --action.upper;
+                            action.lower_strict = action.upper_strict = false;
+                            if (action.extra > action.upper)
+                                throw Exception(ErrorCodes::BAD_ARGUMENTS,
+                                    "Time range is empty: inclusive lower bound {} is greater than inclusive upper bound {}",
+                                    action.extra, action.upper);
+                        }
+                        else if (action.extra > action.upper
+                            || (action.extra == action.upper && (action.lower_strict || action.upper_strict)))
+                            throw Exception(ErrorCodes::BAD_ARGUMENTS,
+                                "Time range is empty: lower bound {} ({}) and upper bound {} ({})",
+                                action.extra, action.lower_strict ? "exclusive" : "inclusive",
+                                action.upper, action.upper_strict ? "exclusive" : "inclusive");
+                    }
 
                     if (actions.back().type != PatternActionType::SpecificEvent &&
                         actions.back().type != PatternActionType::AnyEvent &&
@@ -321,7 +400,7 @@ private:
                         throw Exception(ErrorCodes::BAD_ARGUMENTS, "Temporal condition should be preceded by an event condition");
 
                     pattern_has_time = true;
-                    actions.emplace_back(type, duration);
+                    actions.push_back(action);
                 }
                 else
                 {
@@ -481,6 +560,22 @@ protected:
 
             return compareDistance<type>(delta, bound);
         }
+    }
+
+    /// For a TimeRange: whether the time since `base` has reached its lower bound ...
+    bool rangeLowerReached(const PatternAction & range, const typename Data::Timestamp base, const typename Data::Timestamp current) const
+    {
+        if (range.lower_strict)
+            return timeConditionSatisfied<PatternActionType::TimeGreater>(base, current, range.extra);
+        return timeConditionSatisfied<PatternActionType::TimeGreaterOrEqual>(base, current, range.extra);
+    }
+
+    /// ... and whether it is still within its upper bound.
+    bool rangeUpperHolds(const PatternAction & range, const typename Data::Timestamp base, const typename Data::Timestamp current) const
+    {
+        if (range.upper_strict)
+            return timeConditionSatisfied<PatternActionType::TimeLess>(base, current, range.upper);
+        return timeConditionSatisfied<PatternActionType::TimeLessOrEqual>(base, current, range.upper);
     }
 
     /// State shared by all backtrackingMatch calls that compute one result over the same sorted events:
@@ -724,7 +819,20 @@ protected:
         if (condition.type == PatternActionType::TimeLessOrEqual || condition.type == PatternActionType::TimeEqual)
             return std::partition_point(from, events_end, [&](const auto & event)
                 { return timeConditionSatisfied<PatternActionType::TimeLessOrEqual>(base->first, event.first, condition.extra); });
+        if (condition.type == PatternActionType::TimeRange)
+            return std::partition_point(from, events_end, [&](const auto & event) { return rangeUpperHolds(condition, base->first, event.first); });
         return events_end;
+    }
+
+    /// For `(?t>=X&&t<=Y)`: the first event from `from` on whose time since `base` is at least X (it may be
+    /// past Y already), or events_end. Equivalent to trying the events one by one, as events are sorted by time.
+    template <typename EventEntry>
+    EventEntry firstEventReachingRange(const PatternAction & condition, EventEntry from, EventEntry base, EventEntry events_end) const
+    {
+        for (size_t probe = 0; probe < 8 && from != events_end; ++probe, ++from)
+            if (rangeLowerReached(condition, base->first, from->first))
+                return from;
+        return std::partition_point(from, events_end, [&](const auto & event) { return !rangeLowerReached(condition, base->first, event.first); });
     }
 
     /// For `(?t>=..)`, `(?t>..)` and `(?t==..)`: the first event from `from` on that satisfies the
@@ -1026,6 +1134,28 @@ protected:
                         break;
                 }
             }
+            else if (current.type == PatternActionType::TimeRange)
+            {
+                /// Like `(?t>=extra)` for events that come too early (they are skipped), and like
+                /// `(?t<=upper)` for an event that comes too late (backtrack: later events are later still).
+                if (!rangeLowerReached(current, base_it->first, events_it->first))
+                {
+                    /// skip straight to the first later event that is not too early
+                    events_it = firstEventReachingRange(current, std::next(events_it), base_it, events_end);
+                    if (events_it == events_end && !do_backtrack())
+                        break;
+                }
+                else if (rangeUpperHolds(current, base_it->first, events_it->first))
+                {
+                    back_stack.push_back({action, index_of(events_it), index_of(base_it)});
+                    base_it = events_it;
+                    ++action;
+                    if (!enter_state())
+                        break;
+                }
+                else if (!do_backtrack())
+                    break;
+            }
             else
                 throw Exception(ErrorCodes::LOGICAL_ERROR, "Unknown PatternActionType");
 
@@ -1046,7 +1176,8 @@ protected:
             && (actions[action].type == PatternActionType::KleeneStar
                 || actions[action].type == PatternActionType::TimeLessOrEqual
                 || actions[action].type == PatternActionType::TimeLess
-                || (actions[action].type == PatternActionType::TimeGreaterOrEqual && actions[action].extra == 0)))
+                || (actions[action].type == PatternActionType::TimeGreaterOrEqual && actions[action].extra == 0)
+                || (actions[action].type == PatternActionType::TimeRange && actions[action].extra == 0 && !actions[action].lower_strict)))
             ++action;
 
         if (events_it == events_begin)
