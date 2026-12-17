@@ -1,4 +1,4 @@
-# statwolf/clickhouse:25.4.5.24-statwolf-20261215
+# statwolf/clickhouse:25.4.5.24-statwolf-20261217
 
 Branch `statwolf/25.4.5.24-latest` of Statwolf/ClickHouse: **the most advanced Statwolf build of ClickHouse 25.4.5.24**.
 New Statwolf patches for 25.4.5.24 go on this branch, so it stays the latest one. The image tag carries the date
@@ -48,6 +48,11 @@ Superseded branches (ancestors of this one, kept for history): `sequencematch-fa
 without the fast matcher.
 
 ## Build
+
+The `25.4.5.24-statwolf-20261217` image delivered to wolfhouse was not built by `run_build.sh`: it carries the exact
+binary that went through the tests (stateless suite, fuzzers, ASan twin, perf), compiled from this commit as
+`Release` (-O3, no debug info, no ThinLTO; same x86-64 baseline as official builds: SSE4.2/PCLMUL/POPCNT, no AVX) and
+packed with the `Dockerfile` below. `run_build.sh` builds the same source as RelWithDebInfo + ThinLTO.
 
     docker/statwolf/run_build.sh [cpus=64] [memory=128g]
 
