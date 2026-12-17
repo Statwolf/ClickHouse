@@ -1,0 +1,148 @@
+Nullable conditions, no NULL value
+Row 1:
+──────
+longest:      [(2,'{"v":"b"}'),(3,'{"v":"c"}')]
+longest_twin: [2,3]
+first:        [(2,'{"v":"b"}'),(3,'{"v":"c"}')]
+first_twin:   [2,3]
+last:         [(5,'{"v":"e"}'),(6,'{"v":"f"}')]
+last_twin:    [5,6]
+all:          [[(2,'{"v":"b"}'),(3,'{"v":"c"}')],[(5,'{"v":"e"}'),(6,'{"v":"f"}')]]
+all_twin:     [[2,3],[5,6]]
+Nullable conditions, NULL on some rows: the rows are skipped
+Row 1:
+──────
+longest:      [(1,'{"v":"a"}'),(4,'{"v":"d"}')]
+longest_twin: [1,4]
+first:        [(1,'{"v":"a"}'),(4,'{"v":"d"}')]
+first_twin:   [1,4]
+last:         [(5,'{"v":"e"}'),(6,'{"v":"f"}')]
+last_twin:    [5,6]
+all:          [[(1,'{"v":"a"}'),(4,'{"v":"d"}')],[(5,'{"v":"e"}'),(6,'{"v":"f"}')]]
+all_twin:     [[1,4],[5,6]]
+Nullable timestamp, NULL on some rows: the rows are skipped
+Row 1:
+──────
+longest:      [(2,'{"v":"b"}'),(4,'{"v":"d"}')]
+longest_twin: [2,4]
+first:        [(2,'{"v":"b"}'),(4,'{"v":"d"}')]
+first_twin:   [2,4]
+last:         [(5,'{"v":"e"}'),(6,'{"v":"f"}')]
+last_twin:    [5,6]
+all:          [[(2,'{"v":"b"}'),(4,'{"v":"d"}')],[(5,'{"v":"e"}'),(6,'{"v":"f"}')]]
+all_twin:     [[2,4],[5,6]]
+Nullable capture, NULL on rows b and e: the rows are kept, with capture = NULL
+Row 1:
+──────
+longest:      [(2,NULL),(3,'{"v":"c"}')]
+longest_twin: [2,3]
+first:        [(2,NULL),(3,'{"v":"c"}')]
+first_twin:   [2,3]
+last:         [(5,NULL),(6,'{"v":"f"}')]
+last_twin:    [5,6]
+all:          [[(2,NULL),(3,'{"v":"c"}')],[(5,NULL),(6,'{"v":"f"}')]]
+all_twin:     [[2,3],[5,6]]
+NULL literal capture
+Row 1:
+──────
+longest:      [(2,'{"v":"b"}'),(3,NULL)]
+longest_twin: [2,3]
+first:        [(2,'{"v":"b"}'),(3,NULL)]
+first_twin:   [2,3]
+last:         [(5,'{"v":"e"}'),(6,NULL)]
+last_twin:    [5,6]
+all:          [[(2,'{"v":"b"}'),(3,NULL)],[(5,'{"v":"e"}'),(6,NULL)]]
+all_twin:     [[2,3],[5,6]]
+everything Nullable, GROUP BY
+Row 1:
+──────
+id:           1
+longest:      [(2,NULL),(3,NULL)]
+longest_twin: [2,3]
+first:        [(2,NULL),(3,NULL)]
+first_twin:   [2,3]
+last:         [(5,NULL),(6,NULL)]
+last_twin:    [5,6]
+all:          [[(2,NULL),(3,NULL)],[(5,NULL),(6,NULL)]]
+all_twin:     [[2,3],[5,6]]
+
+Row 2:
+──────
+id:           2
+longest:      [(1,'{"v":"a"}'),(4,NULL)]
+longest_twin: [1,4]
+first:        [(1,'{"v":"a"}'),(4,NULL)]
+first_twin:   [1,4]
+last:         [(5,NULL),(6,NULL)]
+last_twin:    [5,6]
+all:          [[(1,'{"v":"a"}'),(4,NULL)],[(5,NULL),(6,NULL)]]
+all_twin:     [[1,4],[5,6]]
+
+Row 3:
+──────
+id:           3
+longest:      [(2,NULL),(4,NULL)]
+longest_twin: [2,4]
+first:        [(2,NULL),(4,NULL)]
+first_twin:   [2,4]
+last:         [(5,NULL),(6,NULL)]
+last_twin:    [5,6]
+all:          [[(2,NULL),(4,NULL)],[(5,NULL),(6,NULL)]]
+all_twin:     [[2,4],[5,6]]
+result types: t is not Nullable
+Array(Tuple(\n    t UInt32,\n    capture Nullable(JSON)))
+Array(Array(Tuple(\n    t DateTime(\'UTC\'),\n    capture Nullable(JSON))))
+State / Merge
+Row 1:
+──────
+id:       1
+all:      [[(2,NULL),(3,NULL)],[(5,NULL),(6,NULL)]]
+all_twin: [[2,3],[5,6]]
+
+Row 2:
+──────
+id:       2
+all:      [[(1,'{"v":"a"}'),(4,NULL)],[(5,NULL),(6,NULL)]]
+all_twin: [[1,4],[5,6]]
+
+Row 3:
+──────
+id:       3
+all:      [[(2,NULL),(4,NULL)],[(5,NULL),(6,NULL)]]
+all_twin: [[2,4],[5,6]]
+State from two shards
+Row 1:
+──────
+id:       1
+all:      [[(2,NULL),(3,NULL)],[(5,NULL),(6,NULL)]]
+all_twin: [[2,3],[5,6]]
+
+Row 2:
+──────
+id:       2
+all:      [[(1,'{"v":"a"}'),(4,NULL)],[(5,NULL),(6,NULL)]]
+all_twin: [[1,4],[5,6]]
+
+Row 3:
+──────
+id:       3
+all:      [[(2,NULL),(4,NULL)],[(5,NULL),(6,NULL)]]
+all_twin: [[2,4],[5,6]]
+If
+Row 1:
+──────
+id:       1
+all:      [[(2,'{"v":"b"}'),(3,'{"v":"c"}')],[(5,'{"v":"e"}')]]
+all_twin: [[2,3],[5]]
+
+Row 2:
+──────
+id:       2
+all:      [[(1,'{"v":"a"}'),(4,'{"v":"d"}')],[(5,'{"v":"e"}')]]
+all_twin: [[1,4],[5]]
+
+Row 3:
+──────
+id:       3
+all:      [[(2,'{"v":"b"}'),(4,'{"v":"d"}')],[(5,'{"v":"e"}')]]
+all_twin: [[2,4],[5]]
