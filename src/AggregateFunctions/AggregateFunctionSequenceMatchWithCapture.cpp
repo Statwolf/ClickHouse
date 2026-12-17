@@ -426,18 +426,22 @@ AggregateFunctionPtr createAggregateFunctionSequenceWithCapture(
 void registerAggregateFunctionsSequenceMatchWithCapture(AggregateFunctionFactory & factory);
 void registerAggregateFunctionsSequenceMatchWithCapture(AggregateFunctionFactory & factory)
 {
+    /// A NULL literal capture is valid (capture = NULL). Without this property the factory would not even
+    /// create the function for a NULL argument (it replaces it by one returning NULL), so the capture
+    /// arguments declared in getArgumentsThatCanBeOnlyNull would never be consulted.
+    AggregateFunctionProperties properties = { .returns_default_when_only_null = true };
     factory.registerFunction("sequenceMatchEventsWithCapture",
         {createAggregateFunctionSequenceWithCapture<AggregateFunctionSequenceMatchEventsWithCaptureLongest, AggregateFunctionSequenceMatchCaptureData>,
-         {.description = R"DOC(sequenceMatchEvents, with every matched event reported as (t, capture): the JSON capture argument of the condition of the pattern step the event matched.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}});
+         {.description = R"DOC(sequenceMatchEvents, with every matched event reported as (t, capture): the JSON capture argument of the condition of the pattern step the event matched.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}, properties});
     factory.registerFunction("sequenceMatchEventsFirstWithCapture",
         {createAggregateFunctionSequenceWithCapture<AggregateFunctionSequenceMatchEventsWithCaptureFirst, AggregateFunctionSequenceMatchCaptureData>,
-         {.description = R"DOC(sequenceMatchEventsFirst, with every matched event reported as (t, capture): the JSON capture argument of the condition of the pattern step the event matched.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}});
+         {.description = R"DOC(sequenceMatchEventsFirst, with every matched event reported as (t, capture): the JSON capture argument of the condition of the pattern step the event matched.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}, properties});
     factory.registerFunction("sequenceMatchEventsLastWithCapture",
         {createAggregateFunctionSequenceWithCapture<AggregateFunctionSequenceMatchEventsWithCaptureLast, AggregateFunctionSequenceMatchCaptureData>,
-         {.description = R"DOC(sequenceMatchEventsLast, with every matched event reported as (t, capture): the JSON capture argument of the condition of the pattern step the event matched.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}});
+         {.description = R"DOC(sequenceMatchEventsLast, with every matched event reported as (t, capture): the JSON capture argument of the condition of the pattern step the event matched.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}, properties});
     factory.registerFunction("sequenceMatchEventsAllWithCapture",
         {createAggregateFunctionSequenceWithCapture<AggregateFunctionSequenceMatchEventsWithCaptureAll, AggregateFunctionSequenceMatchCaptureData>,
-         {.description = R"DOC(sequenceMatchEventsAll, with every matched event reported as (t, capture): the JSON capture argument of the condition of the pattern step the event matched.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}});
+         {.description = R"DOC(sequenceMatchEventsAll, with every matched event reported as (t, capture): the JSON capture argument of the condition of the pattern step the event matched.)DOC", .category = FunctionDocumentation::Category::AggregateFunction}, properties});
 }
 
 }
