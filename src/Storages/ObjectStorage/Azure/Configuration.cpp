@@ -190,22 +190,21 @@ AzureBlobStorage::ConnectionParams getAzureConnectionParams(
 
 void AzureStorageParsedArguments::fillBlobsFromURLCommon(String & connection_url, const String & suffix, const String & full_suffix)
 {
-    String container_name;
+    /// The part of the URL after the host, without the leading slash.
+    String path_after_host;
 
     auto pos_container = connection_url.find(suffix);
 
     if (pos_container != std::string::npos)
     {
         size_t host_end = pos_container + suffix.size();
-        String container_blob_path = host_end < connection_url.size() ? connection_url.substr(host_end + 1) : "";
+        path_after_host = host_end < connection_url.size() ? connection_url.substr(host_end + 1) : "";
         connection_url.resize(host_end);
-        auto pos_blob_path = container_blob_path.find('/');
+        auto pos_blob_path = path_after_host.find('/');
 
+        /// `https://<account>.<host>/<container>/<blob path>`: the first segment is the container.
         if (pos_blob_path != std::string::npos)
-        {
-            container_name = container_blob_path.substr(0, pos_blob_path);
-            blob_path = container_blob_path.substr(pos_blob_path);
-        }
+            blob_path = path_after_host.substr(pos_blob_path);
     }
 
     /// Added for Unity Catalog on top of AzureBlobStorage
@@ -228,10 +227,10 @@ void AzureStorageParsedArguments::fillBlobsFromURLCommon(String & connection_url
 
         connection_params.endpoint.storage_account_url = "https://" + name + full_suffix;
 
-        if (!container_name.empty())
-        {
-            blob_path.path = container_name + blob_path.path;
-        }
+        /// The container of an abfs(s) URL is in its authority (`<container>@<account>`), so the whole path after the
+        /// host is the blob path, also when it has a single segment: for `abfss://c@a.dfs.core.windows.net/table`
+        /// (e.g. a Unity external table one folder below the container root) it is `table`, not the container root.
+        blob_path.path = path_after_host;
         connection_params.endpoint.container_name = container_name_abfss;
     }
 }
